@@ -25,10 +25,8 @@ export const folderLabels: Record<string, string> = {
    * They replace the printed guide's "Part I / II / III" and the product's own
    * menu words ("Home", "Infrastructure", "Settings"), which described where a
    * feature lives in the app rather than what the reader will find. Pinned
-   * rather than taken from the CMS because these same four names are also the
-   * top-navigation tabs and the footer column headings: one list, so the three
-   * surfaces cannot drift apart. Renaming a section is this line plus the
-   * matching entry in `siteConfig.contextLinks`.
+   * rather than taken from the CMS so the sidebar, breadcrumbs and search all
+   * read the same name. Renaming a section is this one line.
    */
   'getting-started': 'Getting Started',
   'monitoring-insights': 'Observability & Insights',
