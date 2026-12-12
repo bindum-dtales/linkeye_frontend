@@ -13,10 +13,12 @@ interface DocsSearchProps {
   onChange: (value: string) => void
   matchCount: number
   resultsId: string
+  /** Names the tree being filtered, e.g. `Filter Matrix`. */
+  placeholder?: string
 }
 
 export const DocsSearch = forwardRef<HTMLInputElement, DocsSearchProps>(
-  function DocsSearch({ value, onChange, matchCount, resultsId }, ref) {
+  function DocsSearch({ value, onChange, matchCount, resultsId, placeholder = 'Filter documentation' }, ref) {
     const [focused, setFocused] = useState(false)
     const filtering = value.trim().length > 0
 
@@ -51,8 +53,8 @@ export const DocsSearch = forwardRef<HTMLInputElement, DocsSearchProps>(
             value={value}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Search documentation"
-            aria-label="Search documentation"
+            placeholder={placeholder}
+            aria-label={placeholder}
             aria-describedby={`${resultsId}-status`}
             aria-controls={resultsId}
             onFocus={() => setFocused(true)}
@@ -78,8 +80,11 @@ export const DocsSearch = forwardRef<HTMLInputElement, DocsSearchProps>(
               <Icon name="close" size={12} />
             </button>
           ) : (
-            <kbd className="mr-2 hidden shrink-0 items-center gap-0.5 font-sans text-[0.625rem] font-medium text-[var(--color-muted)] lg:flex">
-              <span className="text-[0.6875rem] leading-none">⌘</span>K
+            <kbd
+              title="Press / to filter"
+              className="mr-2 hidden shrink-0 items-center rounded border border-[var(--color-border)] px-1 font-sans text-[0.625rem] font-medium text-[var(--color-muted)] lg:flex"
+            >
+              /
             </kbd>
           )}
         </div>

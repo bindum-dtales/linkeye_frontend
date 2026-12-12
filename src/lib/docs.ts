@@ -21,6 +21,15 @@ import { API_BASE_URL } from './apiBase'
 import { isFolder } from './docs.types'
 import { normalizePath } from './routing'
 import { folderLabels, hiddenFolderSlugs, hiddenFolderTitles } from '@/content/nav.config'
+import {
+  MATRIX_SECTIONS,
+  PRODUCT_ROOT_SLUGS,
+  PRODUCTS,
+  SPACES,
+  productById,
+  spaceOfPath,
+  type SpaceId,
+} from '@/config/products'
 import { HOME_SLUG, homeDefaults, homeDocFrom, type HomeDoc, type HomeNodeLike } from './homeDoc'
 
 /** One node of the backend's `/api/docs/index` payload. */
@@ -42,7 +51,14 @@ interface ApiNode {
   metadata?: Record<string, unknown> | null
 }
 
-const EMPTY: DocIndex = { tree: [], byPath: {}, foldersByPath: {}, flat: [], searchEntries: [] }
+const EMPTY: DocIndex = {
+  tree: [],
+  spaces: { 'neo-guide': [], 'neo-v1': [], 'neo-v2': [], siteintel: [], matrix: [] },
+  byPath: {},
+  foldersByPath: {},
+  flat: [],
+  searchEntries: [],
+}
 
 let docs: DocIndex = EMPTY
 
@@ -116,9 +132,33 @@ export function displayTitle(title: string): string {
 const folderTitle = (slug: string, title: string): string =>
   displayTitle(folderLabels[slug] ?? title)
 
+/**
+ * `nav.config.ts` overrides are keyed by slug and were written for the Neo
+ * User Guide. A Matrix group may share a slug with a guide section
+ * (`getting-started`), so the overrides only ever apply inside the guide.
+ */
+const labelFor = (path: string, slug: string, title: string): string =>
+  spaceOfPath(path)?.id === 'neo-guide' ? folderTitle(slug, title) : displayTitle(title)
+
 /** `/docs/monitoring-insights/overview` -> `monitoring-insights`. */
 const parentSlug = (path: string): string =>
   path.split('/').filter(Boolean).slice(0, -1).at(-1) ?? ''
+
+const parentPath = (path: string): string => path.split('/').slice(0, -1).join('/')
+
+/**
+ * Fixed labels for the product and space roots, and for the thirteen Matrix
+ * groups. These win over the CMS title wherever the path appears — sidebar,
+ * breadcrumb, prev/next — so the portal's own structure reads identically on
+ * every surface whatever an editor typed into the root folders.
+ */
+const PINNED_LABELS = new Map<string, string>([
+  ...PRODUCTS.map((product) => [product.root, product.label] as const),
+  ...Object.values(SPACES)
+    .filter((space) => space.root && space.root !== productById(space.product).root)
+    .map((space) => [space.root!, space.label] as const),
+  ...MATRIX_SECTIONS.map((section) => [`${SPACES.matrix.root}/${section.slug}`, section.title] as const),
+])
 
 /**
  * The owning section's label for a reference that names it by title.
@@ -126,19 +166,17 @@ const parentSlug = (path: string): string =>
  * Prev/next links and search results carry the section as a *title*, not a
  * slug, so an override keyed by slug cannot be looked up directly. The route
  * supplies the missing key: the second-to-last segment of a page's path is the
- * slug of the folder that holds it. Without this, prev/next and search would be
- * the two surfaces still showing a renamed section under its old name.
+ * slug of the folder that holds it.
  */
 const sectionLabel = (path: string, title: string): string =>
-  folderTitle(parentSlug(path), title)
+  PINNED_LABELS.get(parentPath(path)) ?? labelFor(path, parentSlug(path), title)
 
 /**
  * True for a node that must not appear in the public portal.
  *
  * The home document is a root-level page whose content is rendered at `/docs`
  * by `DocsHome`, so it is dropped here: out of the sidebar, out of the search
- * corpus, and out of the prev/next spine, where it would otherwise sit as a
- * stray entry between two sections.
+ * corpus, and out of the prev/next spine.
  */
 function isHidden(node: ApiNode): boolean {
   if (node.kind === 'page') return node.slug === HOME_SLUG
@@ -147,44 +185,47 @@ function isHidden(node: ApiNode): boolean {
   return hiddenFolderSlugs.includes(slug) || hiddenFolderTitles.includes(title)
 }
 
+const ROOT_CRUMB: Crumb = { label: 'Docs', href: '/docs' }
+const NEO_CRUMB: Crumb = { label: productById('neo').label, href: productById('neo').home }
+
 /**
- * Breadcrumb labels are rendered by the CMS against the stored titles, so they
- * carry the same numbering and the same pre-rename section names. Re-deriving
- * them here keeps the trail identical to the sidebar it mirrors.
+ * Breadcrumbs as the reader sees them: `Docs > Matrix > Operations > Page`.
+ *
+ * The CMS renders them against stored titles under a `Documentation` root, so
+ * the trail is re-labelled here to match the sidebar it mirrors. Pages of the
+ * original Neo User Guide sit at the docs root in the CMS; they gain a `Neo`
+ * crumb so the trail names the product, without their URLs changing.
  */
-function adaptCrumbs(crumbs: Crumb[]): Crumb[] {
-  return crumbs.map((crumb) => {
-    const slug = crumb.href ? crumb.href.split('/').filter(Boolean).at(-1) ?? '' : ''
-    return { ...crumb, label: slug ? folderTitle(slug, crumb.label) : displayTitle(crumb.label) }
+function adaptCrumbs(crumbs: Crumb[], path: string): Crumb[] {
+  const rest = crumbs.slice(1).map((crumb, index, all) => {
+    const last = index === all.length - 1
+    const href = crumb.href ?? (last ? path : undefined)
+    const pinned = href ? PINNED_LABELS.get(href) : undefined
+    const slug = href ? href.split('/').filter(Boolean).at(-1) ?? '' : ''
+    return { ...crumb, label: pinned ?? (slug ? labelFor(path, slug, crumb.label) : displayTitle(crumb.label)) }
   })
+  const lead = spaceOfPath(path)?.id === 'neo-guide' ? [ROOT_CRUMB, NEO_CRUMB] : [ROOT_CRUMB]
+  return [...lead, ...rest]
 }
 
-const adaptRef = (ref: NavRef): NavRef => ({
-  ...ref,
-  title: displayTitle(ref.title),
-  folderTitle: sectionLabel(ref.path, ref.folderTitle),
-})
-
 /**
- * Maps the API's node shape onto the portal's `DocNode`.
- *
- * The two are already near-identical; only the optional frontmatter fields the
- * CMS keeps in `metadata` need unpacking, and pages carry no body here.
+ * Maps the API's node shape onto the portal's `DocNode`, then splits the one
+ * CMS tree into the portal's independent documentation spaces.
  */
 function adapt(tree: ApiNode[], searchEntries: SearchEntry[]): DocIndex {
   const byPath: Record<string, DocPage> = {}
   const foldersByPath: Record<string, DocFolder> = {}
-  const flat: NavRef[] = []
 
   const convert = (node: ApiNode): DocNode => {
+    const pinned = PINNED_LABELS.get(node.path)
     if (node.kind === 'folder') {
       const folder: DocFolder = {
         kind: 'folder',
         id: node.id,
-        title: folderTitle(node.slug, node.title),
+        title: pinned ?? labelFor(node.path, node.slug, node.title),
         path: node.path,
         ...(node.description ? { description: node.description } : {}),
-        breadcrumb: adaptCrumbs(node.breadcrumb ?? []),
+        breadcrumb: adaptCrumbs(node.breadcrumb ?? [], node.path),
         order: node.order,
         hasIndex: node.hasIndex ?? false,
         headings: node.headings ?? [],
@@ -204,7 +245,7 @@ function adapt(tree: ApiNode[], searchEntries: SearchEntry[]): DocIndex {
       path: node.path,
       title: displayTitle(node.title),
       ...(node.description ? { description: node.description } : {}),
-      breadcrumb: adaptCrumbs(node.breadcrumb ?? []),
+      breadcrumb: adaptCrumbs(node.breadcrumb ?? [], node.path),
       // Bodies are fetched per page by `loadContent`, never carried in the index.
       html: '',
       headings: node.headings ?? [],
@@ -212,16 +253,56 @@ function adapt(tree: ApiNode[], searchEntries: SearchEntry[]): DocIndex {
       lastUpdated: asString(meta.lastUpdated) ?? node.updatedAt.slice(0, 10),
       ...(version ? { version } : {}),
       keywords: Array.isArray(meta.keywords) ? meta.keywords.map(String) : [],
-      ...(node.prev ? { prev: adaptRef(node.prev) } : {}),
-      ...(node.next ? { next: adaptRef(node.next) } : {}),
     }
     byPath[page.path] = page
-    flat.push({ title: page.title, path: page.path, folderTitle: page.breadcrumb.at(-2)?.label ?? '' })
     return page
   }
 
-  // A page at the root resolves by URL but has no place in a folder sidebar.
-  const folders = tree.filter((node) => !isHidden(node)).map(convert).filter(isFolder)
+  const roots = tree.filter((node) => !isHidden(node)).map(convert)
+
+  /* ---------------------------------------------------------- spaces */
+
+  const childrenAt = (path: string | undefined): DocNode[] =>
+    path ? (foldersByPath[path]?.children ?? []) : []
+
+  const spaces = {} as Record<SpaceId, DocNode[]>
+  // The original guide: every root folder that is not a product. A page at the
+  // root resolves by URL but has no place in a folder sidebar.
+  spaces['neo-guide'] = roots.filter(
+    (node): node is DocFolder => isFolder(node) && !PRODUCT_ROOT_SLUGS.includes(node.path.split('/')[2]!),
+  )
+  spaces['neo-v1'] = childrenAt(SPACES['neo-v1'].root)
+  spaces['neo-v2'] = childrenAt(SPACES['neo-v2'].root)
+  spaces.siteintel = childrenAt(SPACES.siteintel.root)
+  spaces.matrix = matrixTree(childrenAt(SPACES.matrix.root), foldersByPath)
+
+  /* --------------------------------------------------- prev / next */
+
+  // One reading order per space: prev/next never crosses into another
+  // product's documentation, whatever order the CMS tree is stored in.
+  const flat: NavRef[] = []
+  for (const nodes of Object.values(spaces)) {
+    const order: DocPage[] = []
+    const walk = (list: DocNode[]) => {
+      for (const node of list) {
+        if (isFolder(node)) walk(node.children)
+        else order.push(node)
+      }
+    }
+    walk(nodes)
+    const refs = order.map((page) => ({
+      title: page.title,
+      path: page.path,
+      folderTitle: page.breadcrumb.at(-2)?.label ?? '',
+    }))
+    order.forEach((page, i) => {
+      delete page.prev
+      delete page.next
+      if (i > 0) page.prev = refs[i - 1]
+      if (i < refs.length - 1) page.next = refs[i + 1]
+    })
+    flat.push(...refs)
+  }
 
   // The search corpus is built by the CMS from the stored titles, so it is
   // re-derived against the same rules — and entries under a hidden branch are
@@ -232,11 +313,49 @@ function adapt(tree: ApiNode[], searchEntries: SearchEntry[]): DocIndex {
       ...entry,
       title: displayTitle(entry.title),
       folderTitle: sectionLabel(entry.path, entry.folderTitle),
+      space: spaceOfPath(entry.path)?.id,
     }))
 
-  return { tree: folders, byPath, foldersByPath, flat, searchEntries: entries }
+  return { tree: spaces['neo-guide'] as DocFolder[], spaces, byPath, foldersByPath, flat, searchEntries: entries }
 }
 
+/**
+ * The Matrix sidebar: the thirteen configured groups in their fixed order,
+ * each filled from its CMS folder when one exists and rendered as an empty
+ * section when it does not yet. Anything else an editor created directly under
+ * /docs/matrix follows the thirteen, so no published content is ever hidden.
+ */
+function matrixTree(cmsChildren: DocNode[], foldersByPath: Record<string, DocFolder>): DocNode[] {
+  const root = SPACES.matrix.root!
+  const rootCrumb = { label: productById('matrix').label, href: root }
+  const configured = new Set(MATRIX_SECTIONS.map((section) => `${root}/${section.slug}`))
+
+  const groups = MATRIX_SECTIONS.map((section, index): DocFolder => {
+    const path = `${root}/${section.slug}`
+    const cms = cmsChildren.find((node): node is DocFolder => isFolder(node) && node.path === path)
+    if (cms) {
+      if (!cms.description && section.description) cms.description = section.description
+      return cms
+    }
+    // Not created in the CMS yet: a real, linkable section with no pages.
+    const virtual: DocFolder = {
+      kind: 'folder',
+      id: `virtual:${path}`,
+      title: section.title,
+      path,
+      ...(section.description ? { description: section.description } : {}),
+      breadcrumb: [ROOT_CRUMB, rootCrumb, { label: section.title }],
+      order: index,
+      hasIndex: false,
+      headings: [],
+      children: [],
+    }
+    foldersByPath[path] = virtual
+    return virtual
+  })
+
+  return [...groups, ...cmsChildren.filter((node) => !configured.has(node.path))]
+}
 interface Envelope<T> {
   success: boolean
   data?: T
@@ -331,7 +450,22 @@ export function getFolder(pathname: string): DocFolder | undefined {
   return docs.foldersByPath[normalizePath(pathname)]
 }
 
+/** Top-level sections of the original Neo User Guide (the pre-multi-product tree). */
 export const topLevelFolders = (): DocFolder[] => docs.tree
+
+/**
+ * Where the current Neo User Guide starts: its first section. The guide has no
+ * root folder of its own (its sections sit at the docs root), so this is the
+ * nearest thing to a landing page; the Neo chooser is the fallback.
+ */
+export const guideHome = (): string => docs.tree[0]?.path ?? SPACES['neo-guide'].home
+
+/** The independent documentation tree of one space, in sidebar order. */
+export const spaceTree = (id: SpaceId): DocNode[] => docs.spaces[id]
+
+/** True once a space has at least one published page anywhere in its tree. */
+export const spaceHasPages = (id: SpaceId): boolean =>
+  docs.spaces[id].some((node) => countPages(node) > 0)
 
 /** In-memory cache of article bodies already fetched this session. */
 const contentCache = new Map<string, string>()
@@ -373,7 +507,7 @@ export function countPages(node: DocNode): number {
  * Returns the set of folder paths that must be expanded for `pathname` to be
  * visible in the sidebar, i.e. every ancestor of the active page.
  */
-export function ancestorFolderPaths(pathname: string): string[] {
+export function ancestorFolderPaths(pathname: string, nodes: DocNode[]): string[] {
   const current = normalizePath(pathname)
   const out: string[] = []
 
@@ -394,12 +528,12 @@ export function ancestorFolderPaths(pathname: string): string[] {
     return false
   }
 
-  walk(docs.tree, [])
+  walk(nodes, [])
   return out
 }
 
-/** Every folder path in the tree, for the "Expand all" control. */
-export function allFolderPaths(): string[] {
+/** Every folder path in a tree, for the "Expand all" control. */
+export function allFolderPaths(nodes: DocNode[]): string[] {
   const out: string[] = []
   const walk = (nodes: DocNode[]): void => {
     for (const node of nodes) {
@@ -409,6 +543,6 @@ export function allFolderPaths(): string[] {
       }
     }
   }
-  walk(docs.tree)
+  walk(nodes)
   return out
 }

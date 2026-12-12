@@ -6,9 +6,10 @@
  * module only supplies the origin they are appended to.
  *
  * Vite inlines `VITE_API_URL` at BUILD time, so the value is chosen by which env
- * file is active, never at runtime:
- *   - `npm run dev`   → `.env`            → http://localhost:4000
- *   - `npm run build` → `.env.production` → https://api.linkeye.support
+ * file is active, never at runtime (mode files take precedence over `.env`):
+ *   - `npm run dev`   → `.env.development` → http://localhost:4000
+ *   - `npm run build` → `.env.production`  → https://api.linkeye.support
+ * A git-ignored `.env.development.local` overrides the dev value per machine.
  *
  * Kept as a single expression so the minifier constant-folds the inlined value
  * and drops the dev fallback: a production bundle ships no localhost string at

@@ -7,18 +7,45 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { PageHeader } from '../AdminApp'
-import { api, ApiError, formatDate, type ReleaseNote } from '../api'
-import { Banner, Button, EmptyState, Field, Input, Modal, StatusPill, Textarea } from '../ui'
+import { PRODUCTS, SPACES } from '@/config/products'
+import { api, ApiError, formatDate, type ReleaseNote, type ReleaseNoteProduct } from '../api'
+import { Banner, Button, EmptyState, Field, Input, Modal, Select, StatusPill, Textarea } from '../ui'
 
 interface Draft {
   version: string
   title: string
   releasedAt: string
   content: string
+  /** '' = portal-wide (no single product). */
+  product: ReleaseNoteProduct | ''
+  /** '' = all versions of the product. */
+  productVersion: string
+}
+
+/** Version tracks a product's notes can be filed under (Neo: v1, v2). */
+const versionOptions = (product: ReleaseNoteProduct | '') => {
+  const def = PRODUCTS.find((p) => p.id === product)
+  if (!def) return []
+  return def.spaces
+    .map((id) => SPACES[id])
+    .filter((space) => space.root !== def.root)
+    .map((space) => ({ value: space.label.toLowerCase(), label: space.label }))
+}
+
+const scopeLabel = (note: ReleaseNote) => {
+  const product = PRODUCTS.find((p) => p.id === note.product)?.label ?? 'All products'
+  return note.productVersion ? `${product} ${note.productVersion.toUpperCase()}` : product
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
-const emptyDraft = (): Draft => ({ version: '', title: '', releasedAt: today(), content: '' })
+const emptyDraft = (): Draft => ({
+  version: '',
+  title: '',
+  releasedAt: today(),
+  content: '',
+  product: '',
+  productVersion: '',
+})
 
 export function ReleaseNotesPage() {
   const [notes, setNotes] = useState<ReleaseNote[]>([])
@@ -55,6 +82,8 @@ export function ReleaseNotesPage() {
       title: note.title,
       releasedAt: note.releasedAt.slice(0, 10),
       content: note.content,
+      product: note.product ?? '',
+      productVersion: note.productVersion ?? '',
     })
   }
 
@@ -74,12 +103,16 @@ export function ReleaseNotesPage() {
             title: draft.title,
             releasedAt: draft.releasedAt,
             content: draft.content,
+            product: draft.product || null,
+            productVersion: draft.productVersion || null,
           })
         : await api.releaseNotes.update(selected!.id, {
             version: draft.version,
             title: draft.title,
             releasedAt: draft.releasedAt,
             content: draft.content,
+            product: draft.product || null,
+            productVersion: draft.productVersion || null,
           })
       await load()
       setCreating(false)
@@ -146,6 +179,7 @@ export function ReleaseNotesPage() {
                     <span className="flex items-center gap-2">
                       <span className="font-[var(--font-mono)] text-micro text-[var(--color-ink)]">{note.version}</span>
                       <StatusPill status={note.status} />
+                      <span className="ml-auto truncate text-micro text-[var(--color-muted)]">{scopeLabel(note)}</span>
                     </span>
                     <span className="mt-0.5 block truncate text-nav text-[var(--color-body)]">{note.title}</span>
                     <span className="block text-micro text-[var(--color-muted)]">{formatDate(note.releasedAt)}</span>
@@ -221,6 +255,41 @@ export function ReleaseNotesPage() {
                     onChange={(event) => setDraft({ ...draft, releasedAt: event.target.value })}
                   />
                 </Field>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <Field label="Product" htmlFor="note-product" hint="Where the note is listed on the public Release Notes page.">
+                  <Select
+                    id="note-product"
+                    value={draft.product}
+                    onChange={(event) =>
+                      setDraft({ ...draft, product: event.target.value as Draft['product'], productVersion: '' })
+                    }
+                  >
+                    <option value="">All products (portal-wide)</option>
+                    {PRODUCTS.map((product) => (
+                      <option key={product.id} value={product.id}>
+                        {product.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {versionOptions(draft.product).length > 0 && (
+                  <Field label="Product version" htmlFor="note-product-version">
+                    <Select
+                      id="note-product-version"
+                      value={draft.productVersion}
+                      onChange={(event) => setDraft({ ...draft, productVersion: event.target.value })}
+                    >
+                      <option value="">All versions</option>
+                      {versionOptions(draft.product).map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
               </div>
 
               <Field label="Title" htmlFor="note-title">

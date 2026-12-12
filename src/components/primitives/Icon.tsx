@@ -38,6 +38,10 @@ export type IconName =
   | 'eye'
   | 'refresh'
   | 'logout'
+  | 'rocket'
+  | 'layers'
+  | 'list-check'
+  | 'clock'
 
 const PATHS: Record<IconName, React.ReactNode> = {
   'chevron-right': <path d="m9 18 6-6-6-6" />,
@@ -125,6 +129,33 @@ const PATHS: Record<IconName, React.ReactNode> = {
   ),
   refresh: <path d="M20 11a8 8 0 1 0-.7 4M20 5v6h-6" />,
   logout: <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10" />,
+
+  /* -- product landing cards --------------------------------------------- */
+  rocket: (
+    <>
+      <path d="M5 15c-1.5 1.3-2 4-2 4s2.7-.5 4-2c.7-.8.7-2.1-.1-2.9a2.1 2.1 0 0 0-1.9-.1z" />
+      <path d="m12 15-3-3a15 15 0 0 1 9-8.5A1.6 1.6 0 0 1 20.5 5 15 15 0 0 1 12 15z" />
+      <path d="M9 12H5l2-4h4M12 15v4l4-2v-4" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m12 3 9 5-9 5-9-5 9-5z" />
+      <path d="m3 13 9 5 9-5" />
+    </>
+  ),
+  'list-check': (
+    <>
+      <path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17" />
+      <path d="M11 6h10M11 12h10M11 18h10" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
 }
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {

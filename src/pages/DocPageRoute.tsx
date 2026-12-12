@@ -14,11 +14,33 @@ import { normalizePath } from '@/lib/routing'
 import { DocsArticle } from '@/components/docs/DocsArticle'
 import { FolderOverview } from './FolderOverview'
 import { NotFound } from './NotFound'
+import { MatrixLanding, NeoLanding, SiteIntelLanding, VersionLanding } from './ProductLandings'
+import { PRODUCTS, SPACES, type SpaceDef } from '@/config/products'
+
+/**
+ * Product and space roots render a landing page rather than a plain folder
+ * overview. Exact matches only: every path beneath them resolves normally.
+ */
+const LANDINGS: Record<string, () => React.ReactElement> = {
+  [SPACES.matrix.home]: () => <MatrixLanding />,
+  [PRODUCTS.find((p) => p.id === 'neo')!.home]: () => <NeoLanding />,
+  [SPACES.siteintel.home]: () => <SiteIntelLanding />,
+  ...Object.fromEntries(
+    (['neo-v1', 'neo-v2'] as const).map((id) => {
+      const space: SpaceDef = SPACES[id]
+      return [space.home, () => <VersionLanding key={space.id} space={space} />]
+    }),
+  ),
+}
 
 export function DocPageRoute() {
   const { pathname } = useLocation()
   const path = normalizePath(pathname)
+  const landing = LANDINGS[path]
+  return landing ? landing() : <TreeRoute path={path} />
+}
 
+function TreeRoute({ path }: { path: string }) {
   const page = getPage(path)
   const folder = page ? undefined : getFolder(path)
 

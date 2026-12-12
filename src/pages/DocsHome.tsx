@@ -23,6 +23,9 @@ import { ArticleBody } from '@/components/content/ArticleBody'
 import { useRail } from '@/lib/railContext'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { Breadcrumbs } from '@/components/docs/Breadcrumbs'
+import { ComingSoonBadge } from '@/components/docs/DocsHeader'
+import { PRODUCTS, RELEASE_NOTES_PATH, SPACES } from '@/config/products'
+import { Icon } from '@/components/primitives/Icon'
 
 export function DocsHome() {
   const folders = topLevelFolders()
@@ -36,7 +39,7 @@ export function DocsHome() {
 
   return (
     <div className="min-w-0">
-      <Breadcrumbs items={[{ label: 'Documentation' }]} />
+      <Breadcrumbs items={[{ label: 'Docs' }]} />
 
       <header className="mt-8">
         <div className="mb-5 flex items-center gap-2">
@@ -70,10 +73,12 @@ export function DocsHome() {
         )}
       </header>
 
+      <ProductGrid />
+
       <section aria-labelledby="sections-heading" className="mt-16">
         <div className="flex items-baseline justify-between border-b border-[var(--color-ink)] pb-2.5">
           <h2 id="sections-heading" className="eyebrow text-[var(--color-ink)]">
-            {home.sectionsHeading}
+            Neo User Guide · {home.sectionsHeading}
           </h2>
           <span className="text-[0.6875rem] tabular-nums text-[var(--color-muted)]">
             {folders.length} sections
@@ -142,5 +147,64 @@ function SectionRow({ to, title, description, count }: SectionRowProps) {
         →
       </span>
     </Link>
+  )
+}
+
+/**
+ * One card per product, plus Release Notes. Versioned products list their
+ * version spaces as links inside the card, so V1 and V2 are each one click
+ * from the home page.
+ */
+function ProductGrid() {
+  return (
+    <section aria-labelledby="products-heading" className="mt-14">
+      <div className="flex items-baseline justify-between border-b border-[var(--color-ink)] pb-2.5">
+        <h2 id="products-heading" className="eyebrow text-[var(--color-ink)]">
+          Products
+        </h2>
+      </div>
+      <ul className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+        {PRODUCTS.map((product) => (
+          <li key={product.id} className="flex flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 transition-colors duration-150 hover:border-[var(--color-border-strong)]">
+            <div className="flex items-center gap-2">
+              <Link
+                to={product.home}
+                className="text-[1.125rem] font-semibold tracking-[-0.015em] text-[var(--color-ink)] underline-offset-4 hover:underline hover:decoration-[var(--color-accent)] hover:decoration-2"
+              >
+                {product.label}
+              </Link>
+              {product.comingSoon && <ComingSoonBadge tone="light" />}
+            </div>
+            <p className="mt-2 flex-1 text-[var(--text-ui)] leading-[1.6] text-[var(--color-secondary)]">{product.summary}</p>
+            {product.spaces.length > 1 && (
+              <ul className="mt-4 flex flex-wrap gap-2">
+                {product.spaces.map((id) => (
+                  <li key={id}>
+                    <Link
+                      to={SPACES[id].home}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[0.8125rem] font-medium text-[var(--color-ink)] transition-colors duration-150 hover:border-[var(--color-ink)]"
+                    >
+                      {SPACES[id].label}
+                      <Icon name="arrow-right" size={12} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+        <li className="flex flex-col rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 transition-colors duration-150 hover:border-[var(--color-border-strong)]">
+          <Link
+            to={RELEASE_NOTES_PATH}
+            className="text-[1.125rem] font-semibold tracking-[-0.015em] text-[var(--color-ink)] underline-offset-4 hover:underline hover:decoration-[var(--color-accent)] hover:decoration-2"
+          >
+            Release Notes
+          </Link>
+          <p className="mt-2 text-[var(--text-ui)] leading-[1.6] text-[var(--color-secondary)]">
+            Product updates, organised by product and version.
+          </p>
+        </li>
+      </ul>
+    </section>
   )
 }

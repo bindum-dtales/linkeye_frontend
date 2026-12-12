@@ -207,7 +207,13 @@ export interface ReleaseNote {
   publishedAt: string | null
   createdAt: string
   updatedAt: string
+  /** Owning product; null for a portal-wide note. */
+  product: ReleaseNoteProduct | null
+  /** Version track within the product, e.g. `v1`. */
+  productVersion: string | null
 }
+
+export type ReleaseNoteProduct = 'neo' | 'siteintel' | 'matrix'
 
 /** Fields the backend accepts on create; it derives slug, path and order itself. */
 export interface NodeDraft {
@@ -293,10 +299,20 @@ export const api = {
       releasedAt?: string
       content: string
       status?: Status
+      product?: ReleaseNoteProduct | null
+      productVersion?: string | null
     }) => request<ReleaseNote>('POST', '/api/release-notes', note),
     update: (
       id: string,
-      patch: Partial<{ version: string; title: string; releasedAt: string; content: string; status: Status }>,
+      patch: Partial<{
+        version: string
+        title: string
+        releasedAt: string
+        content: string
+        status: Status
+        product: ReleaseNoteProduct | null
+        productVersion: string | null
+      }>,
     ) => request<ReleaseNote>('PUT', `/api/release-notes/${id}`, patch),
     publish: (id: string) => request<ReleaseNote>('POST', `/api/release-notes/${id}/publish`),
     unpublish: (id: string) => request<ReleaseNote>('POST', `/api/release-notes/${id}/unpublish`),

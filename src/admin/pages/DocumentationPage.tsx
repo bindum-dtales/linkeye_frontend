@@ -15,6 +15,22 @@ import { Banner, Button, EmptyState, Field, Input, Modal, Select } from '../ui'
 import { DocTree, type DropSpec } from '../components/DocTree'
 import { DocEditor } from '../components/DocEditor'
 import { HomeDocRow } from '../components/HomeDocRow'
+import { MATRIX_SECTIONS, PRODUCT_ROOT_SLUGS, PRODUCTS, SPACES, type SpaceId } from '@/config/products'
+
+type SpaceView = 'all' | SpaceId
+
+/** Every folder the CMS must hold for a space to exist, outermost first. */
+function spaceScaffold(id: SpaceId): { path: string; title: string; description?: string }[] {
+  const space = SPACES[id]
+  if (!space.root) return []
+  const product = PRODUCTS.find((p) => p.id === space.product)!
+  const chain = [{ path: product.root, title: product.label }]
+  if (space.root !== product.root) chain.push({ path: space.root, title: space.label })
+  if (id === 'matrix') {
+    chain.push(...MATRIX_SECTIONS.map((section) => ({ path: `${space.root}/${section.slug}`, ...section })))
+  }
+  return chain
+}
 
 interface CreateTarget {
   parentId: string | null
@@ -66,6 +82,13 @@ export function DocumentationPage() {
   const [moveParent, setMoveParent] = useState<string>('')
   /** Bumped after a move so the editor remounts and shows the node's new path. */
   const [editorEpoch, setEditorEpoch] = useState(0)
+  /**
+   * Which documentation space the tree shows. `all` is the whole CMS tree,
+   * exactly as before spaces existed; any other value narrows the tree to that
+   * product's own hierarchy and makes "New folder/page" create inside it.
+   */
+  const [spaceView, setSpaceView] = useState<SpaceView>('all')
+  const [settingUp, setSettingUp] = useState(false)
 
   useDocumentTitle('Documentation manager')
 
@@ -101,6 +124,66 @@ export function DocumentationPage() {
     [tree],
   )
   const sectionTree = useMemo(() => tree.filter((node) => node.id !== homeNode?.id), [tree, homeNode])
+
+  /** The CMS folder at the selected space's root, when it exists. */
+  const spaceRoot = useMemo(() => {
+    if (spaceView === 'all' || spaceView === 'neo-guide') return null
+    let found: DocNode | null = null
+    walkTree(tree, (node) => {
+      if (node.path === SPACES[spaceView].root) found = node
+    })
+    return found as DocNode | null
+  }, [tree, spaceView])
+
+  /** The tree the panel shows for the selected space. */
+  const visibleTree = useMemo(() => {
+    if (spaceView === 'all') return sectionTree
+    if (spaceView === 'neo-guide') {
+      return sectionTree.filter((node) => !PRODUCT_ROOT_SLUGS.includes(node.slug) || node.parentId !== null)
+    }
+    return spaceRoot?.children ?? []
+  }, [spaceView, sectionTree, spaceRoot])
+
+  /** Where "New folder" / "New page" create when nothing else is chosen. */
+  const defaultTarget = (): CreateTarget =>
+    spaceRoot
+      ? { parentId: spaceRoot.id, parentTitle: SPACES[spaceView as SpaceId].fullLabel }
+      : { parentId: null, parentTitle: 'Top level' }
+
+  /**
+   * Creates whatever folders a space still lacks — product root, version
+   * folder, and for Matrix its thirteen groups — and publishes them so the
+   * portal's structure matches the CMS. Existing nodes are never touched.
+   */
+  async function setUpSpace(id: SpaceId) {
+    setSettingUp(true)
+    try {
+      const byPathNow = new Map<string, DocNode>()
+      walkTree(tree, (node) => byPathNow.set(node.path, node))
+      for (const folder of spaceScaffold(id)) {
+        if (byPathNow.has(folder.path)) continue
+        const parentPath = folder.path.split('/').slice(0, -1).join('/')
+        const parent = byPathNow.get(parentPath)
+        const created = await api.docs.create({
+          type: 'FOLDER',
+          parentId: parent?.id ?? null,
+          title: folder.title,
+          slug: folder.path.split('/').at(-1),
+          description: folder.description ?? null,
+        })
+        if (created.path !== folder.path) {
+          throw new ApiError(409, 'SLUG_TAKEN', `Could not create ${folder.path}: the CMS assigned ${created.path}.`)
+        }
+        byPathNow.set(created.path, await api.docs.publish(created.id))
+      }
+      await loadTree()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not set up that documentation space.')
+      await loadTree()
+    } finally {
+      setSettingUp(false)
+    }
+  }
 
   /**
    * Creates the home document, seeded with the text the portal is already
@@ -289,9 +372,10 @@ export function DocumentationPage() {
       <PageHeader title="Documentation" description="Folders, pages and publishing">
         <Button
           icon="expand"
+          disabled={spaceView !== 'all' && spaceView !== 'neo-guide' && !spaceRoot}
           onClick={() => {
             setCreateType('FOLDER')
-            setCreateTarget({ parentId: null, parentTitle: 'Top level' })
+            setCreateTarget(defaultTarget())
           }}
         >
           New folder
@@ -299,9 +383,10 @@ export function DocumentationPage() {
         <Button
           variant="primary"
           icon="expand"
+          disabled={spaceView !== 'all' && spaceView !== 'neo-guide' && !spaceRoot}
           onClick={() => {
             setCreateType('PAGE')
-            setCreateTarget({ parentId: null, parentTitle: 'Top level' })
+            setCreateTarget(defaultTarget())
           }}
         >
           New page
@@ -312,6 +397,23 @@ export function DocumentationPage() {
         {/* -- tree -------------------------------------------------------- */}
         <aside className="flex w-[21rem] shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-page)]">
           <div className="shrink-0 border-b border-[var(--color-hairline)] p-2.5">
+            <label htmlFor="space-view" className="mb-1 block text-micro font-medium text-[var(--color-muted)]">
+              Documentation space
+            </label>
+            <Select
+              id="space-view"
+              className="mb-2"
+              value={spaceView}
+              onChange={(event) => setSpaceView(event.target.value as SpaceView)}
+            >
+              <option value="all">All documentation (whole tree)</option>
+              {(['neo-guide', 'neo-v1', 'neo-v2', 'siteintel', 'matrix'] as const).map((id) => (
+                <option key={id} value={id}>
+                  {SPACES[id].fullLabel}
+                  {id === 'neo-guide' ? ' (current, at /docs)' : ` (${SPACES[id].root})`}
+                </option>
+              ))}
+            </Select>
             <div className="relative">
               <Icon
                 name="search"
@@ -387,15 +489,54 @@ export function DocumentationPage() {
               <>
                 {/* Pinned above the tree, and above the filter's reach: it is
                     one fixed row, so hunting for it is never the problem. */}
-                <HomeDocRow
-                  node={homeNode}
-                  selected={homeNode != null && homeNode.id === selectedId}
-                  busy={creatingHome}
-                  onSelect={() => homeNode && setSelectedId(homeNode.id)}
-                  onCreate={() => void createHome()}
-                />
+                {spaceView === 'all' && (
+                  <HomeDocRow
+                    node={homeNode}
+                    selected={homeNode != null && homeNode.id === selectedId}
+                    busy={creatingHome}
+                    onSelect={() => homeNode && setSelectedId(homeNode.id)}
+                    onCreate={() => void createHome()}
+                  />
+                )}
+                {spaceView !== 'all' && spaceView !== 'neo-guide' && (
+                  <div className="mb-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-2">
+                    {spaceRoot ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(spaceRoot.id)}
+                        className="w-full text-left"
+                        title="Edit the space's landing description and introduction"
+                      >
+                        <span className="block text-nav font-medium text-[var(--color-ink)]">
+                          {SPACES[spaceView].fullLabel} — space settings
+                        </span>
+                        <span className="block text-micro text-[var(--color-muted)]">
+                          {spaceRoot.path} · edit its description and landing text
+                        </span>
+                      </button>
+                    ) : (
+                      <>
+                        <p className="text-nav font-medium text-[var(--color-ink)]">This space is not set up yet</p>
+                        <p className="mb-2 mt-0.5 text-micro text-[var(--color-muted)]">
+                          Creates and publishes the {SPACES[spaceView].root} folder
+                          {spaceView === 'matrix' ? ' and the 13 Matrix sections' : ''} (any that are missing).
+                          Nothing existing is changed.
+                        </p>
+                        <Button variant="primary" disabled={settingUp} onClick={() => void setUpSpace(spaceView)}>
+                          {settingUp ? 'Setting up…' : `Set up ${SPACES[spaceView].fullLabel}`}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {spaceView === 'matrix' && spaceRoot && (
+                  <p className="mb-2 px-1 text-micro text-[var(--color-muted)]">
+                    The 13 Matrix sections always appear on the portal in their fixed order; add pages and subfolders
+                    inside them.
+                  </p>
+                )}
                 <DocTree
-                  nodes={sectionTree}
+                  nodes={visibleTree}
                 filter={filter.trim().toLowerCase()}
                 selectedId={selectedId}
                 expanded={expanded}

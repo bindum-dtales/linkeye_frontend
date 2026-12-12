@@ -5,23 +5,66 @@
  * restoration are all native APIs, none of which justify a dependency.
  */
 import { useEffect, useRef } from 'react'
-import type { RefObject } from 'react'
+import { Link } from 'react-router-dom'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { Icon } from '@/components/primitives/Icon'
 import { Wordmark } from '@/components/primitives/Wordmark'
-import { DocsSidebar } from './DocsSidebar'
+import { siteConfig } from '@/config/siteConfig'
+import { PRODUCTS, RELEASE_NOTES_PATH, SPACES, destinationOfPath, spaceOfPath } from '@/config/products'
+import { isAncestorPath } from '@/lib/routing'
+import { DocsSidebar, type DocsSidebarProps } from './DocsSidebar'
+import { versionMenuItems } from './DocsHeader'
 
-interface MobileNavDrawerProps {
+interface MobileNavDrawerProps extends DocsSidebarProps {
   open: boolean
   onClose: () => void
-  currentPath: string
-  query: string
-  onQueryChange: (value: string) => void
-  isExpanded: (path: string) => boolean
-  onToggle: (path: string) => void
-  onExpandAll: () => void
-  onCollapseAll: () => void
-  searchRef?: RefObject<HTMLInputElement | null>
+}
+
+/**
+ * Every portal destination as one wrapping row of chips — the header's product
+ * navigation, which is hidden below `md`. Versioned products list each version.
+ */
+function ProductChips({ currentPath, onNavigate }: { currentPath: string; onNavigate: () => void }) {
+  const space = spaceOfPath(currentPath)
+  const destination = destinationOfPath(currentPath)
+  const chips: { href: string; label: string; active: boolean; soon?: boolean }[] = [
+    { href: '/docs', label: 'Docs Home', active: destination === 'home' },
+    ...PRODUCTS.flatMap((product) =>
+      product.spaces.length > 1
+        ? versionMenuItems(product).map((item) => ({
+            href: item.href,
+            label: SPACES[item.id].fullLabel,
+            active: space?.id === item.id,
+          }))
+        : [{ href: product.home, label: product.label, active: destination === product.id, soon: product.comingSoon }],
+    ),
+    { href: RELEASE_NOTES_PATH, label: 'Release Notes', active: isAncestorPath(RELEASE_NOTES_PATH, currentPath) },
+  ]
+
+  return (
+    <nav aria-label="Products" className="border-b border-[var(--color-border)] px-4 py-3">
+      <ul className="flex flex-wrap gap-1.5">
+        {chips.map((chip) => (
+          <li key={chip.href}>
+            <Link
+              to={chip.href}
+              onClick={onNavigate}
+              aria-current={chip.active ? 'page' : undefined}
+              className={[
+                'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.8125rem] transition-colors duration-150',
+                chip.active
+                  ? 'border-[var(--color-chrome)] bg-[var(--color-chrome)] font-semibold text-[#ffffff]'
+                  : 'border-[var(--color-border)] bg-[var(--color-surface)] font-medium text-[var(--color-ink)]',
+              ].join(' ')}
+            >
+              {chip.label}
+              {chip.soon && <span className="text-[0.6875rem] font-normal opacity-80">· Soon</span>}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
 }
 
 export function MobileNavDrawer({ open, onClose, searchRef, ...sidebarProps }: MobileNavDrawerProps) {
@@ -70,9 +113,25 @@ export function MobileNavDrawer({ open, onClose, searchRef, ...sidebarProps }: M
           </button>
         </div>
 
+        {/* With no space, the sidebar below already is the product map. */}
+        {sidebarProps.space && <ProductChips currentPath={sidebarProps.currentPath} onNavigate={onClose} />}
+
         <div className="min-h-0 flex-1 overflow-hidden px-4 py-5">
           <DocsSidebar {...sidebarProps} searchRef={searchRef} onNavigate={onClose} />
         </div>
+
+        <nav aria-label="Utility" className="flex shrink-0 gap-4 border-t border-[var(--color-border)] px-4 py-3">
+          {siteConfig.headerLinks.map((link) => (
+            <Link
+              key={link.label}
+              to={link.href}
+              onClick={onClose}
+              className="text-[0.8125rem] font-medium text-[var(--color-secondary)] hover:text-[var(--color-ink)]"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
       </div>
     </div>
   )

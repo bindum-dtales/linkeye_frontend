@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { applyAccent } from './lib/applyAccent'
 import { loadDocsIndex } from './lib/docs'
+import { API_BASE_URL } from './lib/apiBase'
 import './styles/index.css'
 
 applyAccent()
@@ -68,6 +69,12 @@ loadDocsIndex().then(
   (error: unknown) => {
     console.error('Failed to load the documentation index', error)
     if (window.location.pathname.startsWith('/admin')) return mount(<App />)
-    mount(notice('The documentation could not be loaded right now. Please refresh the page to try again.'))
+    mount(
+      notice(
+        import.meta.env.DEV
+          ? `Development: could not load the documentation index from ${API_BASE_URL} — ${error instanceof Error ? error.message : String(error)}`
+          : 'The documentation could not be loaded right now. Please refresh the page to try again.',
+      ),
+    )
   },
 )

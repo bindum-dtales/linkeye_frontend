@@ -14,6 +14,7 @@ import { DocsLayout } from '@/layouts/DocsLayout'
 import { DocsHome } from '@/pages/DocsHome'
 import { DocPageRoute } from '@/pages/DocPageRoute'
 import { NotFound } from '@/pages/NotFound'
+import { ReleaseNoteDetail, ReleaseNotesIndex } from '@/pages/ReleaseNotes'
 
 const AdminApp = lazy(() => import('@/admin/AdminApp'))
 
@@ -31,6 +32,9 @@ export function AppRoutes() {
       />
       <Route element={<DocsLayout />}>
         <Route path="/docs" element={<DocsHome />} />
+        {/* Served from the ReleaseNote table, not the documentation tree. */}
+        <Route path="/docs/release-notes" element={<ReleaseNotesIndex />} />
+        <Route path="/docs/release-notes/:slug" element={<ReleaseNoteDetail />} />
         <Route path="/docs/*" element={<DocPageRoute />} />
         <Route path="*" element={<NotFound />} />
       </Route>

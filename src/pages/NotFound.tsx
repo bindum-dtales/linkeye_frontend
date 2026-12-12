@@ -1,10 +1,15 @@
 import { Link } from 'react-router-dom'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { topLevelFolders } from '@/lib/docs'
+import { PRODUCTS, RELEASE_NOTES_PATH } from '@/config/products'
 
 export function NotFound() {
   useDocumentTitle('Page not found')
-  const folders = topLevelFolders().slice(0, 6)
+  // Every portal destination, so a reader who followed a dead link in any
+  // product can get back into the right documentation in one click.
+  const folders = [
+    ...PRODUCTS.map((product) => ({ path: product.home, title: `${product.label} Documentation` })),
+    { path: RELEASE_NOTES_PATH, title: 'Release Notes' },
+  ]
 
   return (
     <div className="min-w-0 py-6">
@@ -19,7 +24,7 @@ export function NotFound() {
 
       <p className="mt-5 max-w-[52ch] text-[var(--text-lede)] leading-[1.65] text-[var(--color-secondary)]">
         The page you requested does not exist in this documentation set. It may have been moved or
-        renamed. Use the navigation on the left, or start from one of the sections below.
+        renamed. Use the navigation, search (⌘K), or start from one of the products below.
       </p>
 
       <Link

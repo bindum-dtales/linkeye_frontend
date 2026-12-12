@@ -42,9 +42,15 @@ export function FolderOverview({ folder }: { folder: DocFolder }) {
         <div className="flex items-baseline justify-between border-b border-[var(--color-ink)] pb-2.5">
           <h2 className="eyebrow text-[var(--color-ink)]">In this section</h2>
           <span className="text-[0.6875rem] tabular-nums text-[var(--color-muted)]">
-            {countPages(folder)} pages
+            {countPages(folder)} {countPages(folder) === 1 ? 'page' : 'pages'}
           </span>
         </div>
+
+        {folder.children.length === 0 && (
+          <p className="py-8 text-[var(--text-ui)] leading-[1.65] text-[var(--color-secondary)]">
+            Documentation for this section is being prepared and will be published here.
+          </p>
+        )}
 
         <ul>
           {folder.children.map((child) => (
@@ -62,7 +68,7 @@ export function FolderOverview({ folder }: { folder: DocFolder }) {
  * The section README's body. Code-split like any article body, so a section
  * without prose costs nothing.
  */
-function FolderIndexBody({ path }: { path: string }) {
+export function FolderIndexBody({ path }: { path: string }) {
   const { html, loading } = useArticleContent(path)
   if (loading || !html) return null
   return (

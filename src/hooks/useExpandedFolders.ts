@@ -3,11 +3,19 @@
  *
  * Persisted to localStorage (TRD §6 — permitted "only if it improves UX"; on a
  * 40-page tree, losing your place on every navigation is the worse outcome).
- * Ancestors of the active page are always expanded, so a deep link never lands
- * on a collapsed tree.
+ *
+ * Ancestors of the active page open automatically, so a deep link never lands
+ * on a collapsed tree — but the reader always has the last word: collapsing a
+ * branch (one toggle, or Collapse all) closes it even when it holds the active
+ * page. Navigating to another page re-opens that page's ancestors.
+ *
+ * `nodes` is the tree currently in the sidebar — one product space. Expand all
+ * and Collapse all act on that space only, so collapsing Matrix leaves the
+ * folders a reader had open in the Neo guide exactly as they were.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { allFolderPaths, ancestorFolderPaths } from '@/lib/docs'
+import type { DocNode } from '@/lib/docs.types'
 
 const STORAGE_KEY = 'docs:expanded-folders'
 
@@ -22,43 +30,67 @@ function readStored(): string[] {
   }
 }
 
-export function useExpandedFolders(activePath: string) {
-  const [stored, setStored] = useState<Set<string>>(() => new Set(readStored()))
+export function useExpandedFolders(activePath: string, nodes: DocNode[]) {
+  const [open, setOpen] = useState<Set<string>>(() => new Set(readStored()))
+  /** Folders the reader closed explicitly; these win over automatic opening. */
+  const [closed, setClosed] = useState<Set<string>>(() => new Set())
 
-  // Ancestors of the current page are expanded implicitly, never stored.
-  const implicit = useMemo(() => new Set(ancestorFolderPaths(activePath)), [activePath])
+  const implicit = useMemo(
+    () => new Set(ancestorFolderPaths(activePath, nodes)),
+    [activePath, nodes],
+  )
+
+  // A new page always reveals itself, even inside a branch closed earlier.
+  useEffect(() => {
+    setClosed((prev) => {
+      if (![...implicit].some((path) => prev.has(path))) return prev
+      return new Set([...prev].filter((path) => !implicit.has(path)))
+    })
+  }, [implicit])
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify([...stored]))
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify([...open]))
     } catch {
       /* storage unavailable (private mode, quota) — expansion is non-essential */
     }
-  }, [stored])
+  }, [open])
 
   const isExpanded = useCallback(
-    (path: string) => implicit.has(path) || stored.has(path),
-    [implicit, stored],
+    (path: string) => !closed.has(path) && (implicit.has(path) || open.has(path)),
+    [closed, implicit, open],
   )
 
   const toggle = useCallback(
     (path: string) => {
-      setStored((prev) => {
+      const expanded = isExpanded(path)
+      setOpen((prev) => {
         const next = new Set(prev)
-        // An implicitly-open ancestor is closed by explicitly storing it closed,
-        // which we model by removing it and letting `implicit` win only while it
-        // is still an ancestor. Toggling the active branch shut is therefore a
-        // no-op by design: the current page must stay reachable.
-        if (next.has(path)) next.delete(path)
+        if (expanded) next.delete(path)
         else next.add(path)
         return next
       })
+      setClosed((prev) => {
+        const next = new Set(prev)
+        if (expanded) next.add(path)
+        else next.delete(path)
+        return next
+      })
     },
-    [],
+    [isExpanded],
   )
 
-  const expandAll = useCallback(() => setStored(new Set(allFolderPaths())), [])
-  const collapseAll = useCallback(() => setStored(new Set()), [])
+  const expandAll = useCallback(() => {
+    const all = allFolderPaths(nodes)
+    setOpen((prev) => new Set([...prev, ...all]))
+    setClosed((prev) => new Set([...prev].filter((path) => !all.includes(path))))
+  }, [nodes])
+
+  const collapseAll = useCallback(() => {
+    const all = new Set(allFolderPaths(nodes))
+    setOpen((prev) => new Set([...prev].filter((path) => !all.has(path))))
+    setClosed((prev) => new Set([...prev, ...all]))
+  }, [nodes])
 
   return { isExpanded, toggle, expandAll, collapseAll }
 }

@@ -6,6 +6,7 @@
  * (`plugins/docs-plugin.ts`) compiles `linkeye-docs/docs/**` into a `DocIndex`
  * and the components consume only that.
  */
+import type { SpaceId } from '@/config/products'
 
 /** A heading extracted from an article body; drives the "On This Page" rail. */
 export interface DocHeading {
@@ -76,8 +77,13 @@ export interface DocFolder {
 export type DocNode = DocFolder | DocPage
 
 export interface DocIndex {
-  /** Top-level folders, in published order. */
+  /** Top-level folders of the original Neo User Guide, in published order. */
   tree: DocFolder[]
+  /**
+   * Each product space's own tree, in sidebar order. Independent: a node
+   * appears in exactly one space, and prev/next never crosses between them.
+   */
+  spaces: Record<SpaceId, DocNode[]>
   /** Every page keyed by canonical path, for O(1) route resolution. */
   byPath: Record<string, DocPage>
   /** Every folder keyed by canonical path, for folder-overview routes. */
@@ -95,6 +101,8 @@ export interface SearchEntry {
   folderTitle: string
   /** Pre-lowercased haystack: title + description + keywords + folder title. */
   haystack: string
+  /** The documentation space the page belongs to. */
+  space?: SpaceId
 }
 
 export const isFolder = (node: DocNode): node is DocFolder => node.kind === 'folder'

@@ -46,6 +46,9 @@
   --color-context: #0f6e68;       /* context callout rule + title */
   --color-context-wash: #eaf5f4;  /* context callout ground */
 
+  /* Portal chrome: the dark navy header ground. White text on it is 16:1. */
+  --color-chrome: #151c2c;
+
   --color-table-head: #1a1a2e;    /* table header fill — white text on it */
   --color-table-stripe: #f8f9fa;  /* even-row shading */
 

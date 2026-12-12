@@ -5,12 +5,15 @@
  * column between them. The article sits on a white surface over the warm
  * off-white page ground, separated by a hairline rather than a shadow.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { DocsHeader } from '@/components/docs/DocsHeader'
 import { DocsSidebar } from '@/components/docs/DocsSidebar'
 import { DocsFooter } from '@/components/docs/DocsFooter'
 import { MobileNavDrawer } from '@/components/docs/MobileNavDrawer'
+import { GlobalSearch } from '@/components/docs/GlobalSearch'
+import { spaceOfPath } from '@/config/products'
+import { spaceTree } from '@/lib/docs'
 import { OnThisPage } from '@/components/docs/OnThisPage'
 import { RailProvider } from '@/components/docs/RailProvider'
 import { PageTransition } from '@/components/motion/PageTransition'
@@ -27,10 +30,20 @@ export function DocsLayout() {
 
   const [query, setQuery] = useState('')
   const [navOpen, setNavOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
   const desktopSearchRef = useRef<HTMLInputElement>(null)
   const mobileSearchRef = useRef<HTMLInputElement>(null)
 
-  const { isExpanded, toggle, expandAll, collapseAll } = useExpandedFolders(currentPath)
+  // The sidebar shows exactly one documentation space — the one this URL is in.
+  const space = spaceOfPath(currentPath)
+  const nodes = useMemo(() => (space ? spaceTree(space.id) : []), [space])
+
+  const { isExpanded, toggle, expandAll, collapseAll } = useExpandedFolders(currentPath, nodes)
+
+  // A filter typed in one product means nothing in another.
+  useEffect(() => {
+    setQuery('')
+  }, [space?.id])
 
   useEffect(() => {
     setNavOpen(false)
@@ -42,7 +55,7 @@ export function DocsLayout() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
   }, [location.pathname, location.hash])
 
-  const focusSearch = useCallback(() => {
+  const focusFilter = useCallback(() => {
     if (window.matchMedia('(min-width: 1024px)').matches) {
       desktopSearchRef.current?.focus()
       desktopSearchRef.current?.select()
@@ -52,7 +65,12 @@ export function DocsLayout() {
     }
   }, [])
 
-  // ⌘K / Ctrl+K, and `/`, focus the filter from anywhere.
+  /*
+   * ⌘K / Ctrl+K opens the global search from anywhere — the portal's existing
+   * shortcut, now pointing at search across every product. `/` keeps filtering
+   * the sidebar tree of the space being read (and opens the product map's
+   * search on pages that have no tree).
+   */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const isCommandK = event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)
@@ -64,13 +82,20 @@ export function DocsLayout() {
       if (isSlash && target?.isContentEditable) return
 
       event.preventDefault()
-      focusSearch()
+      if (isCommandK || !space) setSearchOpen((open) => !open || isSlash)
+      else focusFilter()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [focusSearch])
+  }, [focusFilter, space])
+
+  useEffect(() => {
+    setSearchOpen(false)
+  }, [location.pathname])
 
   const sidebarProps = {
+    space,
+    nodes,
     currentPath,
     query,
     onQueryChange: setQuery,
@@ -85,7 +110,7 @@ export function DocsLayout() {
       <SkipLink />
 
       <div className="sticky top-0 z-40">
-        <DocsHeader onOpenNav={() => setNavOpen(true)} onOpenSearch={focusSearch} />
+        <DocsHeader onOpenNav={() => setNavOpen(true)} onOpenSearch={() => setSearchOpen(true)} />
       </div>
 
       <RailProvider>
@@ -146,6 +171,8 @@ export function DocsLayout() {
       </RailProvider>
 
       <DocsFooter />
+
+      <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} space={space} />
 
       <MobileNavDrawer
         open={navOpen}
